@@ -12,6 +12,11 @@ interface Tier3Result {
   errors?: Record<string, string>;
 }
 
+interface TextHash {
+  text: string;
+  hash: string;
+}
+
 /**
  * Service that translates text from one language to another.
  */
@@ -37,10 +42,23 @@ class TranslateService {
 
     const uniqueTexts = [...new Set(texts.map((t) => t.trim()))];
 
-    // Run tiers 1 and 2 in parallel
+    const textHashes = await Promise.all(
+      uniqueTexts.map(async (text) => ({
+        text,
+        hash: await this.computeHash(text),
+      }))
+    );
+
+    // Run tiers 1 and 2 in parallel with pre-computed hashes
     const [tier1Result, tier2Result] = await Promise.all([
-      this.tier1(accountId, uniqueTexts, targetLanguage, sourceLanguage),
-      this.tier2(uniqueTexts, targetLanguage, sourceLanguage),
+      this.tier1(
+        accountId,
+        uniqueTexts,
+        targetLanguage,
+        sourceLanguage,
+        textHashes
+      ),
+      this.tier2(uniqueTexts, targetLanguage, sourceLanguage, textHashes),
     ]);
 
     const combinedResults = {
@@ -93,25 +111,29 @@ class TranslateService {
    * @param texts - Array of texts to look up.
    * @param targetLanguage - The target language.
    * @param sourceLanguage - The source language.
+   * @param preComputedHashes - Optional pre-computed hashes to avoid recomputation.
    * @returns Object with found translations and missing texts.
    */
   async tier1(
     accountId: string,
     texts: string[],
     targetLanguage: string,
-    sourceLanguage: string
+    sourceLanguage: string,
+    preComputedHashes?: TextHash[]
   ): Promise<Tier1Result> {
     if (texts.length === 0) {
       return { found: {}, missing: [] };
     }
 
     try {
-      const textHashes = await Promise.all(
-        texts.map(async (text) => ({
-          text: text.trim(),
-          hash: await this.computeHash(text.trim()),
-        }))
-      );
+      const textHashes =
+        preComputedHashes ||
+        (await Promise.all(
+          texts.map(async (text) => ({
+            text: text.trim(),
+            hash: await this.computeHash(text.trim()),
+          }))
+        ));
 
       const redisKeys = textHashes.map(
         ({ hash }) =>
@@ -194,24 +216,28 @@ class TranslateService {
    * @param texts - Array of texts to look up.
    * @param targetLanguage - The target language.
    * @param sourceLanguage - The source language.
+   * @param preComputedHashes - Optional pre-computed hashes to avoid recomputation.
    * @returns Object with found translations and missing texts.
    */
   async tier2(
     texts: string[],
     targetLanguage: string,
-    sourceLanguage: string
+    sourceLanguage: string,
+    preComputedHashes?: TextHash[]
   ): Promise<Tier1Result> {
     if (texts.length === 0) {
       return { found: {}, missing: [] };
     }
 
     try {
-      const textHashes = await Promise.all(
-        texts.map(async (text) => ({
-          text: text.trim(),
-          hash: await this.computeHash(text.trim()),
-        }))
-      );
+      const textHashes =
+        preComputedHashes ||
+        (await Promise.all(
+          texts.map(async (text) => ({
+            text: text.trim(),
+            hash: await this.computeHash(text.trim()),
+          }))
+        ));
 
       const redisKeys = textHashes.map(
         ({ hash }) => `global:${sourceLanguage}:${targetLanguage}:${hash}`
