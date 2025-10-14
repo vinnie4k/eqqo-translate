@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import v1 from "./api/v1";
 import { errorHandler } from "./middleware/errorHandler";
 import cacheService from "./services/cache";
@@ -13,6 +14,9 @@ type Bindings = {
 };
 
 const app = new Hono<{ Bindings: Bindings }>();
+
+// CORS middleware
+app.use("*", cors());
 
 // Middleware
 app.use("*", async (c, next) => {
