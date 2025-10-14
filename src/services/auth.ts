@@ -103,7 +103,6 @@ class AuthService {
 
         const isValid = this.validateOrigin(origin, cached.allowed_origins);
         if (isValid) {
-          await cacheService.expire(cacheKey, AUTH_CACHE_TTL);
           return cached.account_id;
         }
 
@@ -166,7 +165,6 @@ class AuthService {
           return null;
         }
 
-        await cacheService.expire(cacheKey, AUTH_CACHE_TTL);
         return cached.account_id;
       }
 
