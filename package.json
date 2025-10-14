@@ -9,6 +9,7 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.0.2",
     "@upstash/redis": "^1.35.5",
+    "deepl-node": "^1.20.0",
     "hono": "^4.9.12"
   },
   "devDependencies": {
