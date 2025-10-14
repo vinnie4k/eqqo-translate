@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { publicKeyAuth, secretKeyAuth } from "../middleware/auth";
 import translateService from "../services/translate";
 import {
   SUPPORTED_SOURCE_LANGUAGES,
@@ -8,7 +9,7 @@ import {
 
 const app = new Hono();
 
-app.post("/translate", async (c) => {
+const translateHandler = async (c: any) => {
   const body = await c.req.json();
 
   const texts = body.texts;
@@ -36,6 +37,9 @@ app.post("/translate", async (c) => {
   );
 
   return c.json({ translation: translation });
-});
+};
+
+app.post("/translate/client", publicKeyAuth(), translateHandler);
+app.post("/translate/server", secretKeyAuth(), translateHandler);
 
 export default app;

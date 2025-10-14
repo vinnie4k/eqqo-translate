@@ -12,7 +12,7 @@ export const errorHandler = (err: Error, c: Context) => {
   if (err instanceof HTTPException) {
     return c.json(
       {
-        error: err.message,
+        error: err.name,
         message: err.message,
         status: err.status,
       } as ErrorResponse,
