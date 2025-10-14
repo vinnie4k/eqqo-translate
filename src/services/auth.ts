@@ -3,6 +3,7 @@ import databaseService from "./database";
 interface ApiKeyData {
   allowed_origins: string[];
   revoked: boolean;
+  account_id: string;
 }
 
 /**
@@ -20,15 +21,15 @@ class AuthService {
    *
    * @param publicKey - The public key to validate.
    * @param origin - The origin to validate against the allowed origins list.
-   * @returns True if the public key is valid and the origin is allowed, false otherwise.
+   * @returns Account ID if valid, null otherwise.
    */
   async validatePublicKey(
     publicKey: string,
     origin?: string
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     try {
       const result = await databaseService.queryOne<ApiKeyData>`
-        SELECT allowed_origins
+        SELECT allowed_origins, account_id
         FROM api_keys 
         WHERE api_key = ${publicKey}
         AND key_type = 'public'
@@ -41,22 +42,20 @@ class AuthService {
         !result.allowed_origins ||
         result.allowed_origins.length === 0
       ) {
-        return false;
+        return null;
       }
 
       const allowedOrigins = result.allowed_origins;
 
-      // "*" means all origins are allowed
       if (allowedOrigins.includes("*")) {
-        return true;
+        return result.account_id;
       }
 
-      return allowedOrigins.some((allowedOrigin) => {
+      const isOriginAllowed = allowedOrigins.some((allowedOrigin) => {
         if (allowedOrigin === origin) {
           return true;
         }
 
-        // Wildcard subdomain matching (e.g., "*.example.com")
         if (allowedOrigin.startsWith("*.")) {
           const domain = allowedOrigin.slice(2);
           return origin.endsWith(domain);
@@ -64,9 +63,11 @@ class AuthService {
 
         return false;
       });
+
+      return isOriginAllowed ? result.account_id : null;
     } catch (error) {
       console.error("[AuthService] Error validating public key:", error);
-      return false;
+      return null;
     }
   }
 
@@ -74,24 +75,22 @@ class AuthService {
    * Validates a secret key.
    *
    * @param secretKey - The secret key to validate.
-   * @returns True if the secret key is valid, false otherwise.
+   * @returns Account ID if valid, null otherwise.
    */
-  async validateSecretKey(secretKey: string): Promise<boolean> {
+  async validateSecretKey(secretKey: string): Promise<string | null> {
     try {
-      const result = await databaseService.queryOne<{ exists: boolean }>`
-        SELECT EXISTS(
-          SELECT 1 
-          FROM api_keys 
-          WHERE key_type = 'secret'
-          AND revoked = false
-          AND crypt(${secretKey}, api_key) = api_key
-        ) as exists
+      const result = await databaseService.queryOne<{ account_id: string }>`
+        SELECT account_id
+        FROM api_keys 
+        WHERE key_type = 'secret'
+        AND revoked = false
+        AND crypt(${secretKey}, api_key) = api_key
       `;
 
-      return result?.exists ?? false;
+      return result?.account_id ?? null;
     } catch (error) {
       console.error("[AuthService] Error validating secret key:", error);
-      return false;
+      return null;
     }
   }
 }

@@ -15,6 +15,7 @@ const translateHandler = async (c: any) => {
   const texts = body.texts;
   const targetLanguage = body.targetLanguage.toLowerCase();
   const sourceLanguage = body.sourceLanguage.toLowerCase();
+  const accountId = c.get("accountId");
 
   if (!Array.isArray(texts) || texts.length === 0) {
     throw new HTTPException(400, {
@@ -31,6 +32,7 @@ const translateHandler = async (c: any) => {
   }
 
   const translation = await translateService.translate(
+    accountId,
     texts,
     targetLanguage,
     sourceLanguage

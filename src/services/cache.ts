@@ -139,6 +139,20 @@ class CacheService {
     const client = this.getClient();
     return await client.ttl(key);
   }
+
+  /**
+   * Gets multiple values from the cache in a single batch operation.
+   *
+   * @param keys - The keys to get.
+   * @returns Array of values corresponding to the keys (null for missing keys).
+   */
+  async mget(keys: string[]): Promise<(string | null)[]> {
+    if (keys.length === 0) {
+      return [];
+    }
+    const client = this.getClient();
+    return (await client.mget(...keys)) as (string | null)[];
+  }
 }
 
 export default new CacheService();

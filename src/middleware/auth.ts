@@ -32,12 +32,14 @@ export const publicKeyAuth = () => {
     }
 
     const origin = c.req.header("Origin") || c.req.header("Referer");
-    const isValid = await authService.validatePublicKey(token, origin);
-    if (!isValid) {
+    const accountId = await authService.validatePublicKey(token, origin);
+    if (!accountId) {
       throw new HTTPException(401, {
         message: "Invalid or inactive public key, or origin not allowed",
       });
     }
+
+    c.set("accountId", accountId);
 
     await next();
   };
@@ -72,12 +74,14 @@ export const secretKeyAuth = () => {
       });
     }
 
-    const isValid = await authService.validateSecretKey(token);
-    if (!isValid) {
+    const accountId = await authService.validateSecretKey(token);
+    if (!accountId) {
       throw new HTTPException(401, {
         message: "Invalid or inactive secret key",
       });
     }
+
+    c.set("accountId", accountId);
 
     await next();
   };
