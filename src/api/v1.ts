@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { publicKeyAuth, secretKeyAuth } from "../middleware/auth";
 import translateService from "../services/translate";
@@ -6,28 +6,29 @@ import {
   SUPPORTED_SOURCE_LANGUAGES,
   SUPPORTED_TARGET_LANGUAGES,
 } from "../utils/constants";
+import { Language } from "../utils/enums";
+
+interface TranslateBody {
+  texts: string[];
+  targetLang: string;
+  sourceLang: string;
+}
 
 const app = new Hono();
 
-const translateHandler = async (c: any) => {
-  const body = await c.req.json();
+const translateHandler = async (c: Context) => {
+  const body = (await c.req.json()) as TranslateBody;
 
-  const texts = body.texts;
-  const targetLanguage = body.targetLanguage.toLowerCase();
-  const sourceLanguage = body.sourceLanguage.toLowerCase();
-  const accountId = c.get("accountId");
+  const { texts, targetLang, sourceLang } = body;
+  const targetLanguage = targetLang.toLowerCase();
+  const sourceLanguage = sourceLang.toLowerCase();
+  const accountId = c.get("accountId") as string;
 
-  if (!Array.isArray(texts) || texts.length === 0) {
-    throw new HTTPException(400, {
-      message: "Texts must be a non-empty array of strings",
-    });
-  }
-
-  if (!SUPPORTED_SOURCE_LANGUAGES.includes(sourceLanguage)) {
+  if (!SUPPORTED_SOURCE_LANGUAGES.includes(sourceLanguage as Language)) {
     throw new HTTPException(400, { message: "Source language not supported" });
   }
 
-  if (!SUPPORTED_TARGET_LANGUAGES.includes(targetLanguage)) {
+  if (!SUPPORTED_TARGET_LANGUAGES.includes(targetLanguage as Language)) {
     throw new HTTPException(400, { message: "Target language not supported" });
   }
 
