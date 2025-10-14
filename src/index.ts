@@ -1,10 +1,13 @@
 import { Hono } from "hono";
 import v1 from "./api/v1";
 import { errorHandler } from "./middleware/errorHandler";
+import cacheService from "./services/cache";
 import databaseService from "./services/database";
 
 type Bindings = {
   DATABASE_URL: string;
+  REDIS_URL: string;
+  REDIS_TOKEN: string;
 };
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -15,6 +18,13 @@ app.use("*", async (c, next) => {
   if (databaseUrl) {
     databaseService.initialize(databaseUrl);
   }
+
+  const redisUrl = c.env.REDIS_URL;
+  const redisToken = c.env.REDIS_TOKEN;
+  if (redisUrl && redisToken) {
+    cacheService.initialize(redisUrl, redisToken);
+  }
+
   await next();
 });
 

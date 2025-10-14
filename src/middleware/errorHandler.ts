@@ -8,6 +8,13 @@ export interface ErrorResponse {
   details?: any;
 }
 
+/**
+ * Error handler middleware for Hono.
+ *
+ * @param err - The error to handle.
+ * @param c - The context of the request.
+ * @returns The response with the error details.
+ */
 export const errorHandler = (err: Error, c: Context) => {
   if (err instanceof HTTPException) {
     return c.json(
