@@ -252,58 +252,15 @@ class TranslateService {
 
       const found: Record<string, string> = {};
       const missingTexts: string[] = [];
-      const missingHashes: string[] = [];
 
-      textHashes.forEach(({ text, hash }, index) => {
+      textHashes.forEach(({ text }, index) => {
         const redisValue = redisResults[index];
         if (redisValue) {
           found[text] = redisValue;
         } else {
           missingTexts.push(text);
-          missingHashes.push(hash);
         }
       });
-
-      if (missingHashes.length > 0) {
-        try {
-          const pgResults = await databaseService.query<{
-            source_text: string;
-            translated_text: string;
-            hash: string;
-          }>`
-            SELECT source_text, translated_text, hash
-            FROM global_cache
-            WHERE source_lang = ${sourceLanguage}
-              AND target_lang = ${targetLanguage}
-              AND hash = ANY(${missingHashes})
-          `;
-
-          for (const row of pgResults) {
-            const trimmedSource = row.source_text.trim();
-            found[trimmedSource] = row.translated_text;
-
-            const indexInMissing = missingTexts.indexOf(trimmedSource);
-            if (indexInMissing !== -1) {
-              missingTexts.splice(indexInMissing, 1);
-            }
-
-            const redisKey = `global:${sourceLanguage}:${targetLanguage}:${row.hash}`;
-            cacheService
-              .set(redisKey, row.translated_text, 90 * 24 * 60 * 60) // 90 days
-              .catch((err) =>
-                console.error(
-                  "[TranslateService] Failed to rehydrate Redis:",
-                  err
-                )
-              );
-          }
-        } catch (pgError) {
-          console.error(
-            "[TranslateService] Postgres fallback failed:",
-            pgError
-          );
-        }
-      }
 
       return { found, missing: missingTexts };
     } catch (error) {
