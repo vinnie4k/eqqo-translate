@@ -37,36 +37,37 @@ class TranslateService {
 
     const uniqueTexts = [...new Set(texts.map((t) => t.trim()))];
 
-    const tier1Result = await this.tier1(
-      accountId,
-      uniqueTexts,
-      targetLanguage,
-      sourceLanguage
+    // Run tiers 1 and 2 in parallel
+    const [tier1Result, tier2Result] = await Promise.all([
+      this.tier1(accountId, uniqueTexts, targetLanguage, sourceLanguage),
+      this.tier2(uniqueTexts, targetLanguage, sourceLanguage),
+    ]);
+
+    const combinedResults = {
+      ...tier2Result.found,
+      ...tier1Result.found,
+    };
+
+    const textsFoundInEitherTier = new Set([
+      ...Object.keys(tier1Result.found),
+      ...Object.keys(tier2Result.found),
+    ]);
+    const stillMissing = uniqueTexts.filter(
+      (text) => !textsFoundInEitherTier.has(text)
     );
 
-    if (tier1Result.missing.length === 0) {
-      return tier1Result.found;
-    }
-
-    const tier2Result = await this.tier2(
-      tier1Result.missing,
-      targetLanguage,
-      sourceLanguage
-    );
-
-    if (tier2Result.missing.length === 0) {
-      return { ...tier1Result.found, ...tier2Result.found };
+    if (stillMissing.length === 0) {
+      return combinedResults;
     }
 
     const tier3Result = await this.tier3(
-      tier2Result.missing,
+      stillMissing,
       targetLanguage,
       sourceLanguage
     );
 
     return {
-      ...tier1Result.found,
-      ...tier2Result.found,
+      ...combinedResults,
       ...tier3Result.translations,
     };
   }
