@@ -1,5 +1,5 @@
 {
-  "name": "ekko-translate",
+  "name": "eqqo-translate",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
