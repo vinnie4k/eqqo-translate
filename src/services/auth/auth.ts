@@ -109,9 +109,23 @@ class AuthService {
         return null;
       }
 
+      let allowedOrigins: string[] = [];
+      if (result.allowed_origins) {
+        if (typeof result.allowed_origins === "string") {
+          try {
+            allowedOrigins = JSON.parse(result.allowed_origins);
+          } catch (e) {
+            console.error("Failed to parse allowed_origins as JSON:", e);
+            allowedOrigins = [];
+          }
+        } else if (Array.isArray(result.allowed_origins)) {
+          allowedOrigins = result.allowed_origins;
+        }
+      }
+
       const authData: CachedAuthData = {
         account_id: result.account_id,
-        allowed_origins: result.allowed_origins || [],
+        allowed_origins: allowedOrigins,
         revoked: result.revoked,
       };
 
@@ -129,9 +143,8 @@ class AuthService {
         return null;
       }
 
-      return this.validateOrigin(origin, authData.allowed_origins)
-        ? authData.account_id
-        : null;
+      const isValid = this.validateOrigin(origin, authData.allowed_origins);
+      return isValid ? authData.account_id : null;
     } catch (error) {
       console.error("[AuthService] Error validating public key:", error);
       return null;

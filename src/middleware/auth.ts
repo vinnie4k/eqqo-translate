@@ -31,7 +31,18 @@ export const publicKeyAuth = () => {
       });
     }
 
-    const origin = c.req.header("Origin") || c.req.header("Referer");
+    let origin = c.req.header("Origin");
+    if (!origin) {
+      const referer = c.req.header("Referer");
+      if (referer) {
+        try {
+          const url = new URL(referer);
+          origin = url.origin;
+        } catch (e) {
+          origin = referer;
+        }
+      }
+    }
     const accountId = await authService.validatePublicKey(token, origin);
     if (!accountId) {
       throw new HTTPException(401, {
