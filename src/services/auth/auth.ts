@@ -1,19 +1,8 @@
-import cacheService from "./cache";
-import databaseService from "./database";
-
-interface ApiKeyData {
-  allowed_origins: string[];
-  revoked: boolean;
-  account_id: string;
-}
-
-interface CachedAuthData {
-  account_id: string;
-  allowed_origins: string[];
-  revoked: boolean;
-}
-
-const AUTH_CACHE_TTL = 600; // 10 minutes
+import bcrypt from "bcryptjs";
+import databaseService from "../database/database";
+import cacheService from "../redis/redis";
+import { AUTH_CACHE_TTL } from "./auth.constants";
+import { ApiKeyData, CachedAuthData } from "./auth.types";
 
 /**
  * Auth service for validating headers.
@@ -168,29 +157,34 @@ class AuthService {
         return cached.account_id;
       }
 
-      const result = await databaseService.queryOne<{
+      const candidates = await databaseService.query<{
         account_id: string;
         revoked: boolean;
+        api_key: string;
       }>`
-        SELECT account_id, revoked
+        SELECT account_id, revoked, api_key
         FROM api_keys 
         WHERE key_type = 'secret'
-        AND crypt(${secretKey}, api_key) = api_key
+        AND revoked = false
+        LIMIT 100
       `;
 
-      if (!result) {
-        return null;
+      for (const candidate of candidates) {
+        const isValid = bcrypt.compareSync(secretKey, candidate.api_key);
+        if (isValid) {
+          const authData: CachedAuthData = {
+            account_id: candidate.account_id,
+            allowed_origins: [],
+            revoked: candidate.revoked,
+          };
+
+          await cacheService.set(cacheKey, authData, AUTH_CACHE_TTL);
+
+          return candidate.revoked ? null : candidate.account_id;
+        }
       }
 
-      const authData: CachedAuthData = {
-        account_id: result.account_id,
-        allowed_origins: [],
-        revoked: result.revoked,
-      };
-
-      await cacheService.set(cacheKey, authData, AUTH_CACHE_TTL);
-
-      return authData.revoked ? null : authData.account_id;
+      return null;
     } catch (error) {
       console.error("[AuthService] Error validating secret key:", error);
       return null;

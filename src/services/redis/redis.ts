@@ -3,7 +3,7 @@ import { Redis } from "@upstash/redis";
 /**
  * Service for caching data in Redis using Upstash.
  */
-class CacheService {
+class RedisService {
   private redis: Redis | null = null;
 
   /**
@@ -155,4 +155,4 @@ class CacheService {
   }
 }
 
-export default new CacheService();
+export default new RedisService();

@@ -1,28 +1,13 @@
-import cacheService from "./cache";
-import databaseService from "./database";
-import deeplService from "./deepl";
-
-interface Tier1Result {
-  found: Record<string, string>;
-  missing: string[];
-}
-
-interface Tier3Result {
-  translations: Record<string, string>;
-  errors?: Record<string, string>;
-}
-
-interface TextHash {
-  text: string;
-  hash: string;
-}
+import deeplService from "../llm/deepl/deepl";
+import cacheService from "../redis/redis";
+import { GlobalCacheResult, LLMResult, TextHash } from "./translate.types";
 
 /**
  * Service that translates text from one language to another.
  */
 class TranslateService {
   /**
-   * Unified translation pipeline - orchestrates all three tiers.
+   * Unified translation pipeline - orchestrates cache lookup and API fallback.
    *
    * @param accountId - The account ID.
    * @param texts - Array of texts to translate.
@@ -40,8 +25,8 @@ class TranslateService {
       return {};
     }
 
+    // Remove duplicates and hash the texts
     const uniqueTexts = [...new Set(texts.map((t) => t.trim()))];
-
     const textHashes = await Promise.all(
       uniqueTexts.map(async (text) => ({
         text,
@@ -49,44 +34,28 @@ class TranslateService {
       }))
     );
 
-    // Run tiers 1 and 2 in parallel with pre-computed hashes
-    const [tier1Result, tier2Result] = await Promise.all([
-      this.tier1(
-        accountId,
-        uniqueTexts,
-        targetLanguage,
-        sourceLanguage,
-        textHashes
-      ),
-      this.tier2(uniqueTexts, targetLanguage, sourceLanguage, textHashes),
-    ]);
-
-    const combinedResults = {
-      ...tier2Result.found,
-      ...tier1Result.found,
-    };
-
-    const textsFoundInEitherTier = new Set([
-      ...Object.keys(tier1Result.found),
-      ...Object.keys(tier2Result.found),
-    ]);
-    const stillMissing = uniqueTexts.filter(
-      (text) => !textsFoundInEitherTier.has(text)
+    // Check the global cache
+    const globalCacheResult = await this.checkGlobalCache(
+      textHashes,
+      targetLanguage,
+      sourceLanguage
     );
 
+    const stillMissing = globalCacheResult.missing;
     if (stillMissing.length === 0) {
-      return combinedResults;
+      return globalCacheResult.found;
     }
 
-    const tier3Result = await this.tier3(
+    // Translate the missing texts with LLMs
+    const llmResult = await this.translateWithLLM(
       stillMissing,
       targetLanguage,
       sourceLanguage
     );
 
     return {
-      ...combinedResults,
-      ...tier3Result.translations,
+      ...globalCacheResult.found,
+      ...llmResult.translations,
     };
   }
 
@@ -105,140 +74,23 @@ class TranslateService {
   }
 
   /**
-   * Tier 1 cache lookup - checks account-specific glossary.
+   * Checks global translation cache.
    *
-   * @param accountId - The account ID.
-   * @param texts - Array of texts to look up.
+   * @param textHashes - Array of text hashes to look up.
    * @param targetLanguage - The target language.
    * @param sourceLanguage - The source language.
-   * @param preComputedHashes - Optional pre-computed hashes to avoid recomputation.
    * @returns Object with found translations and missing texts.
    */
-  async tier1(
-    accountId: string,
-    texts: string[],
+  async checkGlobalCache(
+    textHashes: TextHash[],
     targetLanguage: string,
-    sourceLanguage: string,
-    preComputedHashes?: TextHash[]
-  ): Promise<Tier1Result> {
-    if (texts.length === 0) {
+    sourceLanguage: string
+  ): Promise<GlobalCacheResult> {
+    if (textHashes.length === 0) {
       return { found: {}, missing: [] };
     }
 
     try {
-      const textHashes =
-        preComputedHashes ||
-        (await Promise.all(
-          texts.map(async (text) => ({
-            text: text.trim(),
-            hash: await this.computeHash(text.trim()),
-          }))
-        ));
-
-      const redisKeys = textHashes.map(
-        ({ hash }) =>
-          `glossary:${accountId}:${sourceLanguage}:${targetLanguage}:${hash}`
-      );
-
-      let redisResults: (string | null)[] = [];
-      try {
-        redisResults = await cacheService.mget(redisKeys);
-      } catch (redisError) {
-        console.error("[TranslateService] Redis mget failed:", redisError);
-      }
-
-      const found: Record<string, string> = {};
-      const missingTexts: string[] = [];
-      const missingHashes: string[] = [];
-
-      textHashes.forEach(({ text, hash }, index) => {
-        const redisValue = redisResults[index];
-        if (redisValue) {
-          found[text] = redisValue;
-        } else {
-          missingTexts.push(text);
-          missingHashes.push(hash);
-        }
-      });
-
-      if (missingHashes.length > 0) {
-        try {
-          const pgResults = await databaseService.query<{
-            source_text: string;
-            translated_text: string;
-            hash: string;
-          }>`
-            SELECT source_text, translated_text, hash
-            FROM customer_glossary
-            WHERE account_id = ${accountId}
-              AND source_lang = ${sourceLanguage}
-              AND target_lang = ${targetLanguage}
-              AND hash = ANY(${missingHashes})
-          `;
-
-          for (const row of pgResults) {
-            const trimmedSource = row.source_text.trim();
-            found[trimmedSource] = row.translated_text;
-
-            const indexInMissing = missingTexts.indexOf(trimmedSource);
-            if (indexInMissing !== -1) {
-              missingTexts.splice(indexInMissing, 1);
-            }
-
-            const redisKey = `glossary:${accountId}:${sourceLanguage}:${targetLanguage}:${row.hash}`;
-            cacheService
-              .set(redisKey, row.translated_text, 30 * 24 * 60 * 60) // 30 days
-              .catch((err) =>
-                console.error(
-                  "[TranslateService] Failed to rehydrate Redis:",
-                  err
-                )
-              );
-          }
-        } catch (pgError) {
-          console.error(
-            "[TranslateService] Postgres fallback failed:",
-            pgError
-          );
-        }
-      }
-
-      return { found, missing: missingTexts };
-    } catch (error) {
-      console.error("[TranslateService] Tier 1 cache lookup failed:", error);
-      return { found: {}, missing: texts };
-    }
-  }
-
-  /**
-   * Tier 2 cache lookup - checks global translation cache.
-   *
-   * @param texts - Array of texts to look up.
-   * @param targetLanguage - The target language.
-   * @param sourceLanguage - The source language.
-   * @param preComputedHashes - Optional pre-computed hashes to avoid recomputation.
-   * @returns Object with found translations and missing texts.
-   */
-  async tier2(
-    texts: string[],
-    targetLanguage: string,
-    sourceLanguage: string,
-    preComputedHashes?: TextHash[]
-  ): Promise<Tier1Result> {
-    if (texts.length === 0) {
-      return { found: {}, missing: [] };
-    }
-
-    try {
-      const textHashes =
-        preComputedHashes ||
-        (await Promise.all(
-          texts.map(async (text) => ({
-            text: text.trim(),
-            hash: await this.computeHash(text.trim()),
-          }))
-        ));
-
       const redisKeys = textHashes.map(
         ({ hash }) => `global:${sourceLanguage}:${targetLanguage}:${hash}`
       );
@@ -264,24 +116,24 @@ class TranslateService {
 
       return { found, missing: missingTexts };
     } catch (error) {
-      console.error("[TranslateService] Tier 2 cache lookup failed:", error);
-      return { found: {}, missing: texts };
+      console.error("[TranslateService] Global cache lookup failed:", error);
+      return { found: {}, missing: textHashes.map(({ text }) => text) };
     }
   }
 
   /**
-   * Tier 3 API fallback - fetches translations from DeepL and rehydrates cache.
+   * LLM API fallback - fetches translations from DeepL and rehydrates cache.
    *
    * @param texts - Array of texts to translate.
    * @param targetLanguage - The target language.
    * @param sourceLanguage - The source language.
    * @returns Object with translations and any errors.
    */
-  async tier3(
+  async translateWithLLM(
     texts: string[],
     targetLanguage: string,
     sourceLanguage: string
-  ): Promise<Tier3Result> {
+  ): Promise<LLMResult> {
     if (texts.length === 0) {
       return { translations: {} };
     }
@@ -316,7 +168,7 @@ class TranslateService {
           );
         } catch (batchError: any) {
           console.error(
-            `[TranslateService] Tier 3 batch translation failed for batch starting at index ${i}:`,
+            `[TranslateService] LLM batch translation failed for batch starting at index ${i}:`,
             batchError
           );
 
@@ -331,7 +183,7 @@ class TranslateService {
         ...(Object.keys(errors).length > 0 ? { errors } : {}),
       };
     } catch (error: any) {
-      console.error("[TranslateService] Tier 3 API fallback failed:", error);
+      console.error("[TranslateService] LLM API fallback failed:", error);
 
       texts.forEach((text) => {
         errors[text] = error?.message || "Translation service unavailable";

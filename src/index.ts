@@ -2,9 +2,9 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import v1 from "./api/v1";
 import { errorHandler } from "./middleware/errorHandler";
-import cacheService from "./services/cache";
-import databaseService from "./services/database";
-import deeplService from "./services/deepl";
+import databaseService from "./services/database/database";
+import deeplService from "./services/llm/deepl/deepl";
+import redisService from "./services/redis/redis";
 
 type Bindings = {
   DATABASE_URL: string;
@@ -28,7 +28,7 @@ app.use("*", async (c, next) => {
   const redisUrl = c.env.REDIS_URL;
   const redisToken = c.env.REDIS_TOKEN;
   if (redisUrl && redisToken) {
-    cacheService.initialize(redisUrl, redisToken);
+    redisService.initialize(redisUrl, redisToken);
   }
 
   const deeplApiKey = c.env.DEEPL_API_KEY;

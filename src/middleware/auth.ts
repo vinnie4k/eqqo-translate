@@ -1,6 +1,6 @@
 import { Context, Next } from "hono";
 import { HTTPException } from "hono/http-exception";
-import authService from "../services/auth";
+import authService from "../services/auth/auth";
 
 /**
  * Middleware for validating public keys (client-side usage).

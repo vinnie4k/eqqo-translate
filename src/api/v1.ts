@@ -1,7 +1,7 @@
 import { Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { publicKeyAuth, secretKeyAuth } from "../middleware/auth";
-import translateService from "../services/translate";
+import translateService from "../services/translate/translate";
 import {
   SUPPORTED_SOURCE_LANGUAGES,
   SUPPORTED_TARGET_LANGUAGES,
