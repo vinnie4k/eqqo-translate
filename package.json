@@ -11,10 +11,14 @@
     "@upstash/redis": "^1.35.5",
     "bcryptjs": "^3.0.3",
     "deepl-node": "^1.20.0",
+    "dotenv": "^17.2.3",
+    "drizzle-orm": "^0.44.7",
     "hono": "^4.9.12"
   },
   "devDependencies": {
     "@types/bcryptjs": "^3.0.0",
+    "drizzle-kit": "^0.31.6",
+    "tsx": "^4.20.6",
     "wrangler": "^4.4.0"
   }
 }

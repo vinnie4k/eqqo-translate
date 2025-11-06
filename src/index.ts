@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import v1 from "./api/v1";
 import { errorHandler } from "./middleware/errorHandler";
-import databaseService from "./services/database/database";
+import dbService from "./services/db/db";
 import deeplService from "./services/llm/deepl/deepl";
 import redisService from "./services/redis/redis";
 
@@ -22,7 +22,7 @@ app.use("*", cors());
 app.use("*", async (c, next) => {
   const databaseUrl = c.env.DATABASE_URL;
   if (databaseUrl) {
-    databaseService.initialize(databaseUrl);
+    dbService.initialize(databaseUrl);
   }
 
   const redisUrl = c.env.REDIS_URL;

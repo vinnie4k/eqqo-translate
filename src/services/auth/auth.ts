@@ -1,8 +1,10 @@
 import bcrypt from "bcryptjs";
-import databaseService from "../database/database";
+import { and, eq } from "drizzle-orm";
+import { accounts, apiKeys } from "../../../drizzle/schema";
+import dbService from "../db/db";
 import cacheService from "../redis/redis";
 import { AUTH_CACHE_TTL } from "./auth.constants";
-import { ApiKeyData, CachedAuthData } from "./auth.types";
+import { CachedAuthData } from "./auth.types";
 
 /**
  * Auth service for validating headers.
@@ -75,8 +77,8 @@ class AuthService {
   ): Promise<string | null> {
     try {
       const cacheKey = await this.getCacheKey(publicKey);
-
       const cached = await cacheService.get<CachedAuthData>(cacheKey);
+
       if (cached) {
         if (cached.revoked) {
           return null;
@@ -98,35 +100,45 @@ class AuthService {
         return null;
       }
 
-      const result = await databaseService.queryOne<ApiKeyData>`
-        SELECT allowed_origins, account_id, revoked
-        FROM api_keys 
-        WHERE api_key = ${publicKey}
-        AND key_type = 'public'
-      `;
+      const results = await dbService.db
+        .select({
+          allowedOrigins: apiKeys.allowedOrigins,
+          accountId: apiKeys.accountId,
+          revoked: apiKeys.revoked,
+          monthlySegmentLimit: accounts.monthlySegmentLimit,
+        })
+        .from(apiKeys)
+        .innerJoin(accounts, eq(apiKeys.accountId, accounts.id))
+        .where(
+          and(eq(apiKeys.apiKey, publicKey), eq(apiKeys.keyType, "public"))
+        )
+        .limit(1);
 
-      if (!result) {
+      if (results.length === 0) {
         return null;
       }
 
+      const result = results[0];
+
       let allowedOrigins: string[] = [];
-      if (result.allowed_origins) {
-        if (typeof result.allowed_origins === "string") {
+      if (result.allowedOrigins) {
+        if (typeof result.allowedOrigins === "string") {
           try {
-            allowedOrigins = JSON.parse(result.allowed_origins);
+            allowedOrigins = JSON.parse(result.allowedOrigins);
           } catch (e) {
             console.error("Failed to parse allowed_origins as JSON:", e);
             allowedOrigins = [];
           }
-        } else if (Array.isArray(result.allowed_origins)) {
-          allowedOrigins = result.allowed_origins;
+        } else if (Array.isArray(result.allowedOrigins)) {
+          allowedOrigins = result.allowedOrigins;
         }
       }
 
       const authData: CachedAuthData = {
-        account_id: result.account_id,
+        account_id: result.accountId,
         allowed_origins: allowedOrigins,
         revoked: result.revoked,
+        monthly_segment_limit: result.monthlySegmentLimit,
       };
 
       await cacheService.set(cacheKey, authData, AUTH_CACHE_TTL);
@@ -160,8 +172,8 @@ class AuthService {
   async validateSecretKey(secretKey: string): Promise<string | null> {
     try {
       const cacheKey = await this.getCacheKey(secretKey);
-
       const cached = await cacheService.get<CachedAuthData>(cacheKey);
+
       if (cached) {
         if (cached.revoked) {
           return null;
@@ -170,30 +182,31 @@ class AuthService {
         return cached.account_id;
       }
 
-      const candidates = await databaseService.query<{
-        account_id: string;
-        revoked: boolean;
-        api_key: string;
-      }>`
-        SELECT account_id, revoked, api_key
-        FROM api_keys 
-        WHERE key_type = 'secret'
-        AND revoked = false
-        LIMIT 100
-      `;
+      const candidates = await dbService.db
+        .select({
+          accountId: apiKeys.accountId,
+          revoked: apiKeys.revoked,
+          apiKey: apiKeys.apiKey,
+          monthlySegmentLimit: accounts.monthlySegmentLimit,
+        })
+        .from(apiKeys)
+        .innerJoin(accounts, eq(apiKeys.accountId, accounts.id))
+        .where(and(eq(apiKeys.keyType, "secret"), eq(apiKeys.revoked, false)))
+        .limit(100); // Assuming we don't have more than 100 secret keys
 
       for (const candidate of candidates) {
-        const isValid = bcrypt.compareSync(secretKey, candidate.api_key);
+        const isValid = bcrypt.compareSync(secretKey, candidate.apiKey);
         if (isValid) {
           const authData: CachedAuthData = {
-            account_id: candidate.account_id,
+            account_id: candidate.accountId,
             allowed_origins: [],
             revoked: candidate.revoked,
+            monthly_segment_limit: candidate.monthlySegmentLimit,
           };
 
           await cacheService.set(cacheKey, authData, AUTH_CACHE_TTL);
 
-          return candidate.revoked ? null : candidate.account_id;
+          return candidate.revoked ? null : candidate.accountId;
         }
       }
 

@@ -1,6 +1,8 @@
 import deeplService from "../llm/deepl/deepl";
 import cacheService from "../redis/redis";
+import { GLOBAL_CACHE_TTL } from "./translate.constants";
 import { GlobalCacheResult, LLMResult, TextHash } from "./translate.types";
+import { computeHash } from "./translate.utils";
 
 /**
  * Service that translates text from one language to another.
@@ -30,7 +32,7 @@ class TranslateService {
     const textHashes = await Promise.all(
       uniqueTexts.map(async (text) => ({
         text,
-        hash: await this.computeHash(text),
+        hash: await computeHash(text),
       }))
     );
 
@@ -57,20 +59,6 @@ class TranslateService {
       ...globalCacheResult.found,
       ...llmResult.translations,
     };
-  }
-
-  /**
-   * Computes SHA-256 hash of a string.
-   *
-   * @param text - The text to hash.
-   * @returns The hex-encoded hash.
-   */
-  private async computeHash(text: string): Promise<string> {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(text);
-    const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
   /**
@@ -215,11 +203,11 @@ class TranslateService {
       const cachePromises = entries.map(
         async ([sourceText, translatedText]) => {
           const trimmedSource = sourceText.trim();
-          const hash = await this.computeHash(trimmedSource);
+          const hash = await computeHash(trimmedSource);
           const redisKey = `global:${sourceLanguage}:${targetLanguage}:${hash}`;
 
           return cacheService
-            .set(redisKey, translatedText, 90 * 24 * 60 * 60) // 90 days
+            .set(redisKey, translatedText, GLOBAL_CACHE_TTL)
             .catch((err) =>
               console.error(
                 `[TranslateService] Failed to populate global cache for "${trimmedSource}":`,
