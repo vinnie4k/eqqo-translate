@@ -23,6 +23,7 @@ const translateHandler = async (c: Context) => {
   const targetLanguage = targetLang.toLowerCase();
   const sourceLanguage = sourceLang.toLowerCase();
   const accountId = c.get("accountId") as string;
+  const apiKeyId = c.get("apiKeyId") as bigint;
 
   if (!SUPPORTED_SOURCE_LANGUAGES.includes(sourceLanguage as Language)) {
     throw new HTTPException(400, { message: "Source language not supported" });
@@ -34,9 +35,11 @@ const translateHandler = async (c: Context) => {
 
   const translation = await translateService.translate(
     accountId,
+    apiKeyId,
     texts,
     targetLanguage,
-    sourceLanguage
+    sourceLanguage,
+    c.executionCtx
   );
 
   return c.json({ translation: translation });

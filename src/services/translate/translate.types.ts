@@ -15,9 +15,16 @@ export interface LLMResult {
 }
 
 /**
- * Interface for a text and its hash.
+ * Interface for a segment of text and its hash.
  */
-export interface TextHash {
+export interface SegmentHash {
   text: string;
   hash: string;
+}
+
+/**
+ * Interface for the execution context.
+ */
+export interface ExecutionContext {
+  waitUntil(promise: Promise<any>): void;
 }

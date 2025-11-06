@@ -1,27 +1,39 @@
 import deeplService from "../llm/deepl/deepl";
 import cacheService from "../redis/redis";
+import { UsageService } from "../usage/usage";
 import { GLOBAL_CACHE_TTL } from "./translate.constants";
-import { GlobalCacheResult, LLMResult, TextHash } from "./translate.types";
+import {
+  ExecutionContext,
+  GlobalCacheResult,
+  LLMResult,
+  SegmentHash,
+} from "./translate.types";
 import { computeHash } from "./translate.utils";
 
 /**
  * Service that translates text from one language to another.
  */
 class TranslateService {
+  private usageService = new UsageService();
+
   /**
    * Unified translation pipeline - orchestrates cache lookup and API fallback.
    *
    * @param accountId - The account ID.
+   * @param apiKeyId - The API key ID.
    * @param texts - Array of texts to translate.
    * @param targetLanguage - The target language.
    * @param sourceLanguage - The source language.
+   * @param executionCtx - Cloudflare Workers execution context for background tasks.
    * @returns Object mapping source texts to translations.
    */
   async translate(
     accountId: string,
+    apiKeyId: bigint,
     texts: string[],
     targetLanguage: string,
-    sourceLanguage: string
+    sourceLanguage: string,
+    executionCtx?: ExecutionContext
   ): Promise<Record<string, string>> {
     if (texts.length === 0) {
       return {};
@@ -44,42 +56,67 @@ class TranslateService {
     );
 
     const stillMissing = globalCacheResult.missing;
+    const cachedSegments = Object.keys(globalCacheResult.found).length;
+    const llmSegments = stillMissing.length;
+
+    let translations: Record<string, string>;
+
     if (stillMissing.length === 0) {
-      return globalCacheResult.found;
+      translations = globalCacheResult.found;
+    } else {
+      // Translate the missing texts with LLMs
+      const llmResult = await this.translateWithLLM(
+        stillMissing,
+        targetLanguage,
+        sourceLanguage
+      );
+
+      translations = {
+        ...globalCacheResult.found,
+        ...llmResult.translations,
+      };
     }
 
-    // Translate the missing texts with LLMs
-    const llmResult = await this.translateWithLLM(
-      stillMissing,
-      targetLanguage,
-      sourceLanguage
-    );
+    // Track usage in the background using waitUntil
+    if (executionCtx && (cachedSegments > 0 || llmSegments > 0)) {
+      executionCtx.waitUntil(
+        this.usageService
+          .trackUsage(
+            accountId,
+            apiKeyId,
+            sourceLanguage,
+            targetLanguage,
+            cachedSegments,
+            llmSegments
+          )
+          .catch((error) => {
+            console.error("[TranslateService] Failed to track usage:", error);
+          })
+      );
+    }
 
-    return {
-      ...globalCacheResult.found,
-      ...llmResult.translations,
-    };
+    return translations;
   }
 
   /**
    * Checks global translation cache.
    *
-   * @param textHashes - Array of text hashes to look up.
+   * @param segments - Array of segments to look up.
    * @param targetLanguage - The target language.
    * @param sourceLanguage - The source language.
    * @returns Object with found translations and missing texts.
    */
-  async checkGlobalCache(
-    textHashes: TextHash[],
+  private async checkGlobalCache(
+    segmentHashes: SegmentHash[],
     targetLanguage: string,
     sourceLanguage: string
   ): Promise<GlobalCacheResult> {
-    if (textHashes.length === 0) {
+    if (segmentHashes.length === 0) {
       return { found: {}, missing: [] };
     }
 
     try {
-      const redisKeys = textHashes.map(
+      const redisKeys = segmentHashes.map(
         ({ hash }) => `global:${sourceLanguage}:${targetLanguage}:${hash}`
       );
 
@@ -93,7 +130,7 @@ class TranslateService {
       const found: Record<string, string> = {};
       const missingTexts: string[] = [];
 
-      textHashes.forEach(({ text }, index) => {
+      segmentHashes.forEach(({ text }, index) => {
         const redisValue = redisResults[index];
         if (redisValue) {
           found[text] = redisValue;
@@ -105,24 +142,24 @@ class TranslateService {
       return { found, missing: missingTexts };
     } catch (error) {
       console.error("[TranslateService] Global cache lookup failed:", error);
-      return { found: {}, missing: textHashes.map(({ text }) => text) };
+      return { found: {}, missing: segmentHashes.map(({ text }) => text) };
     }
   }
 
   /**
    * LLM API fallback - fetches translations from DeepL and rehydrates cache.
    *
-   * @param texts - Array of texts to translate.
+   * @param segments - Array of segments to translate.
    * @param targetLanguage - The target language.
    * @param sourceLanguage - The source language.
    * @returns Object with translations and any errors.
    */
-  async translateWithLLM(
-    texts: string[],
+  private async translateWithLLM(
+    segments: string[],
     targetLanguage: string,
     sourceLanguage: string
   ): Promise<LLMResult> {
-    if (texts.length === 0) {
+    if (segments.length === 0) {
       return { translations: {} };
     }
 
@@ -131,8 +168,8 @@ class TranslateService {
     const MAX_BATCH_SIZE = 50;
 
     try {
-      for (let i = 0; i < texts.length; i += MAX_BATCH_SIZE) {
-        const batch = texts.slice(i, i + MAX_BATCH_SIZE);
+      for (let i = 0; i < segments.length; i += MAX_BATCH_SIZE) {
+        const batch = segments.slice(i, i + MAX_BATCH_SIZE);
 
         try {
           const translatedTexts = await deeplService.translateTexts(
@@ -160,8 +197,8 @@ class TranslateService {
             batchError
           );
 
-          batch.forEach((text) => {
-            errors[text] = batchError?.message || "Translation failed";
+          batch.forEach((segment) => {
+            errors[segment] = batchError?.message || "Translation failed";
           });
         }
       }
@@ -173,8 +210,8 @@ class TranslateService {
     } catch (error: any) {
       console.error("[TranslateService] LLM API fallback failed:", error);
 
-      texts.forEach((text) => {
-        errors[text] = error?.message || "Translation service unavailable";
+      segments.forEach((segment) => {
+        errors[segment] = error?.message || "Translation service unavailable";
       });
 
       return { translations, errors };
@@ -189,7 +226,7 @@ class TranslateService {
    * @param targetLanguage - The target language.
    * @param sourceLanguage - The source language.
    */
-  async populateGlobalCache(
+  private async populateGlobalCache(
     translations: Record<string, string>,
     targetLanguage: string,
     sourceLanguage: string

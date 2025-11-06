@@ -69,12 +69,12 @@ class AuthService {
    *
    * @param publicKey - The public key to validate.
    * @param origin - The origin to validate against the allowed origins list.
-   * @returns Account ID if valid, null otherwise.
+   * @returns Auth result with account ID and API key ID if valid, null otherwise.
    */
   async validatePublicKey(
     publicKey: string,
     origin?: string
-  ): Promise<string | null> {
+  ): Promise<{ accountId: string; apiKeyId: bigint } | null> {
     try {
       const cacheKey = await this.getCacheKey(publicKey);
       const cached = await cacheService.get<CachedAuthData>(cacheKey);
@@ -94,7 +94,10 @@ class AuthService {
 
         const isValid = this.validateOrigin(origin, cached.allowed_origins);
         if (isValid) {
-          return cached.account_id;
+          return {
+            accountId: cached.account_id,
+            apiKeyId: BigInt(cached.api_key_id),
+          };
         }
 
         return null;
@@ -102,6 +105,7 @@ class AuthService {
 
       const results = await dbService.db
         .select({
+          id: apiKeys.id,
           allowedOrigins: apiKeys.allowedOrigins,
           accountId: apiKeys.accountId,
           revoked: apiKeys.revoked,
@@ -136,6 +140,7 @@ class AuthService {
 
       const authData: CachedAuthData = {
         account_id: result.accountId,
+        api_key_id: result.id.toString(),
         allowed_origins: allowedOrigins,
         revoked: result.revoked,
         monthly_segment_limit: result.monthlySegmentLimit,
@@ -156,7 +161,12 @@ class AuthService {
       }
 
       const isValid = this.validateOrigin(origin, authData.allowed_origins);
-      return isValid ? authData.account_id : null;
+      return isValid
+        ? {
+            accountId: authData.account_id,
+            apiKeyId: BigInt(authData.api_key_id),
+          }
+        : null;
     } catch (error) {
       console.error("[AuthService] Error validating public key:", error);
       return null;
@@ -167,9 +177,11 @@ class AuthService {
    * Validates a secret key.
    *
    * @param secretKey - The secret key to validate.
-   * @returns Account ID if valid, null otherwise.
+   * @returns Auth result with account ID and API key ID if valid, null otherwise.
    */
-  async validateSecretKey(secretKey: string): Promise<string | null> {
+  async validateSecretKey(
+    secretKey: string
+  ): Promise<{ accountId: string; apiKeyId: bigint } | null> {
     try {
       const cacheKey = await this.getCacheKey(secretKey);
       const cached = await cacheService.get<CachedAuthData>(cacheKey);
@@ -179,11 +191,15 @@ class AuthService {
           return null;
         }
 
-        return cached.account_id;
+        return {
+          accountId: cached.account_id,
+          apiKeyId: BigInt(cached.api_key_id),
+        };
       }
 
       const candidates = await dbService.db
         .select({
+          id: apiKeys.id,
           accountId: apiKeys.accountId,
           revoked: apiKeys.revoked,
           apiKey: apiKeys.apiKey,
@@ -199,6 +215,7 @@ class AuthService {
         if (isValid) {
           const authData: CachedAuthData = {
             account_id: candidate.accountId,
+            api_key_id: candidate.id.toString(),
             allowed_origins: [],
             revoked: candidate.revoked,
             monthly_segment_limit: candidate.monthlySegmentLimit,
@@ -206,7 +223,9 @@ class AuthService {
 
           await cacheService.set(cacheKey, authData, AUTH_CACHE_TTL);
 
-          return candidate.revoked ? null : candidate.accountId;
+          return candidate.revoked
+            ? null
+            : { accountId: candidate.accountId, apiKeyId: candidate.id };
         }
       }
 
