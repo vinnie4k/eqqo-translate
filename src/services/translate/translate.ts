@@ -21,7 +21,7 @@ class TranslateService {
    *
    * @param accountId - The account ID.
    * @param apiKeyId - The API key ID.
-   * @param texts - Array of texts to translate.
+   * @param segments - Array of segments to translate.
    * @param targetLanguage - The target language.
    * @param sourceLanguage - The source language.
    * @param executionCtx - Cloudflare Workers execution context for background tasks.
@@ -30,27 +30,27 @@ class TranslateService {
   async translate(
     accountId: string,
     apiKeyId: bigint,
-    texts: string[],
+    segments: string[],
     targetLanguage: string,
     sourceLanguage: string,
     executionCtx?: ExecutionContext
   ): Promise<Record<string, string>> {
-    if (texts.length === 0) {
+    if (segments.length === 0) {
       return {};
     }
 
     // Remove duplicates and hash the texts
-    const uniqueTexts = [...new Set(texts.map((t) => t.trim()))];
-    const textHashes = await Promise.all(
-      uniqueTexts.map(async (text) => ({
-        text,
-        hash: await computeHash(text),
+    const uniqueSegments = [...new Set(segments.map((t) => t.trim()))];
+    const segmentHashes = await Promise.all(
+      uniqueSegments.map(async (segment) => ({
+        text: segment,
+        hash: await computeHash(segment),
       }))
     );
 
     // Check the global cache
     const globalCacheResult = await this.checkGlobalCache(
-      textHashes,
+      segmentHashes,
       targetLanguage,
       sourceLanguage
     );
