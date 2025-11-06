@@ -50,6 +50,13 @@ export const publicKeyAuth = () => {
       });
     }
 
+    if (authResult.reachedLimit) {
+      throw new HTTPException(403, {
+        message:
+          "Usage limit exceeded. Please upgrade your plan to continue using the translation service.",
+      });
+    }
+
     c.set("accountId", authResult.accountId);
     c.set("apiKeyId", authResult.apiKeyId);
 
@@ -90,6 +97,13 @@ export const secretKeyAuth = () => {
     if (!authResult) {
       throw new HTTPException(401, {
         message: "Invalid or inactive secret key",
+      });
+    }
+
+    if (authResult.reachedLimit) {
+      throw new HTTPException(403, {
+        message:
+          "Usage limit exceeded. Please upgrade your plan to continue using the translation service.",
       });
     }
 

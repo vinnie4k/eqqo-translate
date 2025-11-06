@@ -8,6 +8,7 @@ export interface CachedAuthData {
   allowed_origins: string[];
   revoked: boolean;
   monthly_segment_limit: number;
+  reachedLimit: boolean;
 }
 
 /**
@@ -16,4 +17,5 @@ export interface CachedAuthData {
 export interface AuthResult {
   accountId: string;
   apiKeyId: bigint;
+  reachedLimit: boolean;
 }

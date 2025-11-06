@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
-import { and, eq } from "drizzle-orm";
-import { accounts, apiKeys } from "../../../drizzle/schema";
+import { and, eq, sql } from "drizzle-orm";
+import { accounts, apiKeys, usages } from "../../../drizzle/schema";
 import dbService from "../db/db";
 import cacheService from "../redis/redis";
 import { AUTH_CACHE_TTL } from "./auth.constants";
@@ -69,12 +69,16 @@ class AuthService {
    *
    * @param publicKey - The public key to validate.
    * @param origin - The origin to validate against the allowed origins list.
-   * @returns Auth result with account ID and API key ID if valid, null otherwise.
+   * @returns Auth result with account ID, API key ID, and reachedLimit if valid, null otherwise.
    */
   async validatePublicKey(
     publicKey: string,
     origin?: string
-  ): Promise<{ accountId: string; apiKeyId: bigint } | null> {
+  ): Promise<{
+    accountId: string;
+    apiKeyId: bigint;
+    reachedLimit: boolean;
+  } | null> {
     try {
       const cacheKey = await this.getCacheKey(publicKey);
       const cached = await cacheService.get<CachedAuthData>(cacheKey);
@@ -97,6 +101,7 @@ class AuthService {
           return {
             accountId: cached.account_id,
             apiKeyId: BigInt(cached.api_key_id),
+            reachedLimit: cached.reachedLimit,
           };
         }
 
@@ -110,6 +115,20 @@ class AuthService {
           accountId: apiKeys.accountId,
           revoked: apiKeys.revoked,
           monthlySegmentLimit: accounts.monthlySegmentLimit,
+          currentPeriodStart: accounts.currentPeriodStart,
+          currentPeriodEnd: accounts.currentPeriodEnd,
+          // Aggregates total LLM segments used in the current billing period
+          // by summing llm_segments from usages table where:
+          // - account_id matches the account
+          // - created_at falls within the current period (start to end)
+          // Returns 0 if no usage records exist (COALESCE)
+          totalSegments: sql<number>`COALESCE((
+            SELECT SUM(${usages.llmSegments})::integer
+            FROM ${usages}
+            WHERE ${usages.accountId} = ${accounts.id}
+              AND ${usages.createdAt} >= ${accounts.currentPeriodStart}
+              AND ${usages.createdAt} <= ${accounts.currentPeriodEnd}
+          ), 0)`,
         })
         .from(apiKeys)
         .innerJoin(accounts, eq(apiKeys.accountId, accounts.id))
@@ -138,12 +157,16 @@ class AuthService {
         }
       }
 
+      const reachedLimit =
+        Number(result.totalSegments) >= result.monthlySegmentLimit;
+
       const authData: CachedAuthData = {
         account_id: result.accountId,
         api_key_id: result.id.toString(),
         allowed_origins: allowedOrigins,
         revoked: result.revoked,
         monthly_segment_limit: result.monthlySegmentLimit,
+        reachedLimit,
       };
 
       await cacheService.set(cacheKey, authData, AUTH_CACHE_TTL);
@@ -165,6 +188,7 @@ class AuthService {
         ? {
             accountId: authData.account_id,
             apiKeyId: BigInt(authData.api_key_id),
+            reachedLimit: authData.reachedLimit,
           }
         : null;
     } catch (error) {
@@ -177,11 +201,13 @@ class AuthService {
    * Validates a secret key.
    *
    * @param secretKey - The secret key to validate.
-   * @returns Auth result with account ID and API key ID if valid, null otherwise.
+   * @returns Auth result with account ID, API key ID, and reachedLimit if valid, null otherwise.
    */
-  async validateSecretKey(
-    secretKey: string
-  ): Promise<{ accountId: string; apiKeyId: bigint } | null> {
+  async validateSecretKey(secretKey: string): Promise<{
+    accountId: string;
+    apiKeyId: bigint;
+    reachedLimit: boolean;
+  } | null> {
     try {
       const cacheKey = await this.getCacheKey(secretKey);
       const cached = await cacheService.get<CachedAuthData>(cacheKey);
@@ -194,6 +220,7 @@ class AuthService {
         return {
           accountId: cached.account_id,
           apiKeyId: BigInt(cached.api_key_id),
+          reachedLimit: cached.reachedLimit,
         };
       }
 
@@ -204,6 +231,20 @@ class AuthService {
           revoked: apiKeys.revoked,
           apiKey: apiKeys.apiKey,
           monthlySegmentLimit: accounts.monthlySegmentLimit,
+          currentPeriodStart: accounts.currentPeriodStart,
+          currentPeriodEnd: accounts.currentPeriodEnd,
+          // Aggregates total LLM segments used in the current billing period
+          // by summing llm_segments from usages table where:
+          // - account_id matches the account
+          // - created_at falls within the current period (start to end)
+          // Returns 0 if no usage records exist (COALESCE)
+          totalSegments: sql<number>`COALESCE((
+            SELECT SUM(${usages.llmSegments})::integer
+            FROM ${usages}
+            WHERE ${usages.accountId} = ${accounts.id}
+              AND ${usages.createdAt} >= ${accounts.currentPeriodStart}
+              AND ${usages.createdAt} <= ${accounts.currentPeriodEnd}
+          ), 0)`,
         })
         .from(apiKeys)
         .innerJoin(accounts, eq(apiKeys.accountId, accounts.id))
@@ -213,19 +254,27 @@ class AuthService {
       for (const candidate of candidates) {
         const isValid = bcrypt.compareSync(secretKey, candidate.apiKey);
         if (isValid) {
+          const reachedLimit =
+            Number(candidate.totalSegments) >= candidate.monthlySegmentLimit;
+
           const authData: CachedAuthData = {
             account_id: candidate.accountId,
             api_key_id: candidate.id.toString(),
             allowed_origins: [],
             revoked: candidate.revoked,
             monthly_segment_limit: candidate.monthlySegmentLimit,
+            reachedLimit,
           };
 
           await cacheService.set(cacheKey, authData, AUTH_CACHE_TTL);
 
           return candidate.revoked
             ? null
-            : { accountId: candidate.accountId, apiKeyId: candidate.id };
+            : {
+                accountId: candidate.accountId,
+                apiKeyId: candidate.id,
+                reachedLimit,
+              };
         }
       }
 
