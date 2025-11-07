@@ -61,7 +61,7 @@ export const accounts = pgTable(
       .notNull(),
     plan: text().default("hobby").notNull(),
     monthlySegmentLimit: integer("monthly_segment_limit")
-      .default(1500)
+      .default(2000)
       .notNull(),
     currentPeriodStart: timestamp("current_period_start", {
       withTimezone: true,
