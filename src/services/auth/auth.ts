@@ -117,13 +117,13 @@ class AuthService {
           monthlySegmentLimit: accounts.monthlySegmentLimit,
           currentPeriodStart: accounts.currentPeriodStart,
           currentPeriodEnd: accounts.currentPeriodEnd,
-          // Aggregates total LLM segments used in the current billing period
-          // by summing llm_segments from usages table where:
+          // Aggregates total segments used in the current billing period
+          // by summing llm_segments and global_cache_segments from usages table where:
           // - account_id matches the account
           // - created_at falls within the current period (start to end)
           // Returns 0 if no usage records exist (COALESCE)
           totalSegments: sql<number>`COALESCE((
-            SELECT SUM(${usages.llmSegments})::integer
+            SELECT SUM(${usages.llmSegments} + ${usages.globalCacheSegments})::integer
             FROM ${usages}
             WHERE ${usages.accountId} = ${accounts.id}
               AND ${usages.createdAt} >= ${accounts.currentPeriodStart}
@@ -224,22 +224,47 @@ class AuthService {
         };
       }
 
+      // First, fetch only minimal data needed for bcrypt comparison
       const candidates = await dbService.db
         .select({
           id: apiKeys.id,
           accountId: apiKeys.accountId,
-          revoked: apiKeys.revoked,
           apiKey: apiKeys.apiKey,
+        })
+        .from(apiKeys)
+        .where(and(eq(apiKeys.keyType, "secret"), eq(apiKeys.revoked, false)))
+        .limit(100);
+
+      // Find the matching key by comparing bcrypt hashes
+      let matchedKey: { id: bigint; accountId: string } | null = null;
+      for (const candidate of candidates) {
+        const isValid = bcrypt.compareSync(secretKey, candidate.apiKey);
+        if (isValid) {
+          matchedKey = { id: candidate.id, accountId: candidate.accountId };
+          break;
+        }
+      }
+
+      if (!matchedKey) {
+        return null;
+      }
+
+      // Now fetch full account data and calculate segments only for the matching key
+      const result = await dbService.db
+        .select({
+          id: apiKeys.id,
+          accountId: apiKeys.accountId,
+          revoked: apiKeys.revoked,
           monthlySegmentLimit: accounts.monthlySegmentLimit,
           currentPeriodStart: accounts.currentPeriodStart,
           currentPeriodEnd: accounts.currentPeriodEnd,
-          // Aggregates total LLM segments used in the current billing period
-          // by summing llm_segments from usages table where:
+          // Aggregates total segments used in the current billing period
+          // by summing llm_segments and global_cache_segments from usages table where:
           // - account_id matches the account
           // - created_at falls within the current period (start to end)
           // Returns 0 if no usage records exist (COALESCE)
           totalSegments: sql<number>`COALESCE((
-            SELECT SUM(${usages.llmSegments})::integer
+            SELECT SUM(${usages.llmSegments} + ${usages.globalCacheSegments})::integer
             FROM ${usages}
             WHERE ${usages.accountId} = ${accounts.id}
               AND ${usages.createdAt} >= ${accounts.currentPeriodStart}
@@ -248,37 +273,35 @@ class AuthService {
         })
         .from(apiKeys)
         .innerJoin(accounts, eq(apiKeys.accountId, accounts.id))
-        .where(and(eq(apiKeys.keyType, "secret"), eq(apiKeys.revoked, false)))
-        .limit(100); // Assuming we don't have more than 100 secret keys
+        .where(eq(apiKeys.id, matchedKey.id))
+        .limit(1);
 
-      for (const candidate of candidates) {
-        const isValid = bcrypt.compareSync(secretKey, candidate.apiKey);
-        if (isValid) {
-          const reachedLimit =
-            Number(candidate.totalSegments) >= candidate.monthlySegmentLimit;
-
-          const authData: CachedAuthData = {
-            account_id: candidate.accountId,
-            api_key_id: candidate.id.toString(),
-            allowed_origins: [],
-            revoked: candidate.revoked,
-            monthly_segment_limit: candidate.monthlySegmentLimit,
-            reachedLimit,
-          };
-
-          await cacheService.set(cacheKey, authData, AUTH_CACHE_TTL);
-
-          return candidate.revoked
-            ? null
-            : {
-                accountId: candidate.accountId,
-                apiKeyId: candidate.id,
-                reachedLimit,
-              };
-        }
+      if (result.length === 0) {
+        return null;
       }
 
-      return null;
+      const accountData = result[0];
+      const reachedLimit =
+        Number(accountData.totalSegments) >= accountData.monthlySegmentLimit;
+
+      const authData: CachedAuthData = {
+        account_id: accountData.accountId,
+        api_key_id: accountData.id.toString(),
+        allowed_origins: [],
+        revoked: accountData.revoked,
+        monthly_segment_limit: accountData.monthlySegmentLimit,
+        reachedLimit,
+      };
+
+      await cacheService.set(cacheKey, authData, AUTH_CACHE_TTL);
+
+      return accountData.revoked
+        ? null
+        : {
+            accountId: accountData.accountId,
+            apiKeyId: accountData.id,
+            reachedLimit,
+          };
     } catch (error) {
       console.error("[AuthService] Error validating secret key:", error);
       return null;

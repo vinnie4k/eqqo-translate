@@ -12,7 +12,8 @@ export class UsageService {
    * @param apiKeyId - The API key ID.
    * @param sourceLang - The source language code.
    * @param targetLang - The target language code.
-   * @param cachedSegments - Number of segments retrieved from cache.
+   * @param glossaryCacheSegments - Number of segments retrieved from glossary cache.
+   * @param globalCacheSegments - Number of segments retrieved from global cache.
    * @param llmSegments - Number of segments translated via LLM.
    * @returns The inserted usage record.
    */
@@ -21,7 +22,8 @@ export class UsageService {
     apiKeyId: bigint,
     sourceLang: string,
     targetLang: string,
-    cachedSegments: number,
+    glossaryCacheSegments: number,
+    globalCacheSegments: number,
     llmSegments: number
   ) {
     const [usage] = await dbService.db
@@ -31,7 +33,8 @@ export class UsageService {
         apiKeyId,
         sourceLang,
         targetLang,
-        cachedSegments,
+        glossaryCacheSegments,
+        globalCacheSegments,
         llmSegments,
       })
       .returning();

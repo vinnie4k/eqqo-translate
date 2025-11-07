@@ -109,7 +109,8 @@ export const usages = pgTable(
       .notNull(),
     sourceLang: text("source_lang").notNull(),
     targetLang: text("target_lang").notNull(),
-    cachedSegments: integer("cached_segments").notNull(),
+    glossaryCacheSegments: integer("glossary_cache_segments").notNull(),
+    globalCacheSegments: integer("global_cache_segments").notNull(),
     llmSegments: integer("llm_segments").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
       .defaultNow()

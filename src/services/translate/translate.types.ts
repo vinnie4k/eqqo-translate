@@ -7,6 +7,14 @@ export interface GlobalCacheResult {
 }
 
 /**
+ * Interface for the result of a glossary cache lookup.
+ */
+export interface GlossaryCacheResult {
+  found: Record<string, string>;
+  missing: string[];
+}
+
+/**
  * Interface for the result of a LLM translation.
  */
 export interface LLMResult {
@@ -27,4 +35,20 @@ export interface SegmentHash {
  */
 export interface ExecutionContext {
   waitUntil(promise: Promise<any>): void;
+}
+
+/**
+ * Parameters for executing background tasks after translation.
+ */
+export interface BackgroundTasksParams {
+  executionCtx: ExecutionContext;
+  accountId: string;
+  apiKeyId: bigint;
+  sourceLanguage: string;
+  targetLanguage: string;
+  glossaryCacheSegments: number;
+  globalCacheSegments: number;
+  llmSegments: number;
+  llmTranslations: Record<string, string>;
+  globalCacheOnly: Record<string, string>;
 }
