@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "eqqo-translate",
+  "name": "eqqo",
   "main": "src/index.ts",
   "compatibility_date": "2025-10-14",
   "compatibility_flags": ["nodejs_compat"]

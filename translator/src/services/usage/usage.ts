@@ -1,4 +1,4 @@
-import { usages } from "../../../drizzle/schema";
+import { usages } from "../../../../drizzle/schema";
 import dbService from "../db/db";
 
 /**

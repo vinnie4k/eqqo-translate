@@ -1,7 +1,7 @@
 import { config } from "dotenv";
 import { defineConfig } from "drizzle-kit";
 
-config({ path: ".prod.vars" });
+config({ path: "translator/.prod.vars" });
 
 export default defineConfig({
   out: "./drizzle",

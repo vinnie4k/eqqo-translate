@@ -50,14 +50,15 @@ pnpm install
 
 ### 2. Set Up Local Environment Variables
 
-Create environment variable files for development and production (these files are gitignored):
+Create environment variable files for development and production in the `translator/` directory (these files are gitignored):
 
 ```bash
+cd translator
 cp .dev.vars.example .dev.vars
 cp .dev.vars.example .prod.vars
 ```
 
-Edit `.dev.vars` with your local development credentials:
+Edit `translator/.dev.vars` with your local development credentials:
 
 ```txt
 DATABASE_URL=postgresql://user:password@host/database
@@ -66,7 +67,7 @@ REDIS_TOKEN=your_redis_token_here
 REDIS_URL=https://your-redis-instance.upstash.io
 ```
 
-Edit `.prod.vars` with your production credentials:
+Edit `translator/.prod.vars` with your production credentials:
 
 ```txt
 DATABASE_URL=postgresql://user:password@host/database
@@ -96,13 +97,13 @@ This project uses Drizzle Kit for database migrations. Migrations are stored in 
 **For development database:**
 
 ```bash
-pnpm drizzle-kit push --config=drizzle-dev.config.ts
+pnpm db:push --config=drizzle-dev.config.ts
 ```
 
 **For production database:**
 
 ```bash
-pnpm drizzle-kit push --config=drizzle-prod.config.ts
+pnpm db:push --config=drizzle-prod.config.ts
 ```
 
 **Generate new migrations:**
@@ -111,10 +112,10 @@ After modifying the schema in `drizzle/schema.ts`:
 
 ```bash
 # Development
-pnpm drizzle-kit generate --config=drizzle-dev.config.ts
+pnpm db:generate:dev
 
 # Production
-pnpm drizzle-kit generate --config=drizzle-prod.config.ts
+pnpm db:generate:prod
 ```
 
 **Apply migrations:**
@@ -198,31 +199,53 @@ When you run `pnpm dev` (which runs `wrangler dev`), Wrangler **automatically lo
 
 ### Start Development Server
 
+**Translator service:**
+
 ```bash
-pnpm dev
+pnpm dev:translator
 ```
 
-This runs `wrangler dev` which starts a local development server that mimics the Cloudflare Workers environment. The server will be available at `http://localhost:8787` (or the port specified by Wrangler).
+**Frontend (when configured):**
 
-**Note:** Make sure your `.dev.vars` file exists and contains all required variables before running `pnpm dev`.
+```bash
+pnpm dev:frontend
+```
+
+The translator service runs `wrangler dev` which starts a local development server that mimics the Cloudflare Workers environment. The server will be available at `http://localhost:8787` (or the port specified by Wrangler).
+
+**Note:** Make sure your `translator/.dev.vars` file exists and contains all required variables before running `pnpm dev:translator`.
 
 ### Project Structure
 
+This is a monorepo with the following structure:
+
 ```
 eqqo-translate/
-├── src/
-│   ├── api/              # API route handlers
-│   ├── middleware/       # Request/response middleware
-│   ├── services/         # Business logic services
-│   │   ├── auth/        # Authentication service
-│   │   ├── db/          # Database service (Drizzle)
-│   │   ├── llm/         # LLM/Translation services (DeepL)
-│   │   ├── redis/       # Redis caching service
-│   │   └── translate/   # Translation orchestration
-│   └── utils/           # Utility functions
-├── drizzle/             # Database migrations and schema
-├── wrangler.jsonc       # Cloudflare Workers configuration
-└── drizzle-*.config.ts  # Drizzle Kit configuration files
+├── translator/          # Translator API service (Cloudflare Workers)
+│   ├── src/
+│   │   ├── api/         # API route handlers
+│   │   ├── middleware/  # Request/response middleware
+│   │   ├── services/    # Business logic services
+│   │   │   ├── auth/    # Authentication service
+│   │   │   ├── db/      # Database service (Drizzle)
+│   │   │   ├── llm/     # LLM/Translation services (DeepL)
+│   │   │   ├── redis/   # Redis caching service
+│   │   │   └── translate/ # Translation orchestration
+│   │   └── utils/       # Utility functions
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── wrangler.jsonc   # Cloudflare Workers configuration
+├── frontend/            # Frontend application (to be configured)
+│   ├── src/
+│   ├── package.json
+│   └── tsconfig.json
+├── drizzle/             # Shared database migrations and schema
+│   ├── schema.ts        # Shared Drizzle schema
+│   └── relations.ts     # Shared Drizzle relations
+├── drizzle-dev.config.ts  # Drizzle Kit config for dev
+├── drizzle-prod.config.ts # Drizzle Kit config for prod
+├── package.json         # Root package.json with workspace scripts
+└── pnpm-workspace.yaml  # pnpm workspace configuration
 ```
 
 ## Deployment
@@ -241,9 +264,10 @@ Before deploying, you need to set the required secrets in Cloudflare Workers. Th
 
 **Important:** When you run `wrangler deploy`, it uses secrets stored in Cloudflare Workers (not `.dev.vars` or `.prod.vars`). This ensures your production credentials are secure and not stored in your local files.
 
-Set production secrets using Wrangler:
+Set production secrets using Wrangler (from the translator directory):
 
 ```bash
+cd translator
 wrangler secret put DATABASE_URL
 wrangler secret put DEEPL_API_KEY
 wrangler secret put REDIS_URL
@@ -263,12 +287,14 @@ echo "your-secret-value" | wrangler secret put DATABASE_URL
 - `REDIS_URL` - Upstash Redis instance REST URL
 - `REDIS_TOKEN` - Upstash Redis authentication token
 
-**Note:** The `.prod.vars` file is only used by `drizzle-prod.config.ts` for running database migrations against your production database. It is **not** used by the deployed Worker, which uses Cloudflare Workers secrets instead.
+**Note:** The `translator/.prod.vars` file is only used by `drizzle-prod.config.ts` for running database migrations against your production database. It is **not** used by the deployed Worker, which uses Cloudflare Workers secrets instead.
 
 ### Deploy to Cloudflare Workers
 
+**Translator service:**
+
 ```bash
-pnpm deploy
+pnpm deploy:translator
 ```
 
 This runs `wrangler deploy --minify` which builds and deploys your worker to Cloudflare with minified output.
@@ -280,7 +306,7 @@ Your API will be available at: `https://eqqo-translate.<your-subdomain>.workers.
 For generating/synchronizing types based on your Worker configuration:
 
 ```bash
-pnpm cf-typegen
+pnpm cf-typegen:translator
 ```
 
 This generates TypeScript types for Cloudflare Workers bindings. The generated types can be imported and used in your code:

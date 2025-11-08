@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { and, eq, sql } from "drizzle-orm";
-import { accounts, apiKeys, usages } from "../../../drizzle/schema";
+import { accounts, apiKeys, usages } from "../../../../drizzle/schema";
 import dbService from "../db/db";
 import cacheService from "../redis/redis";
 import { AUTH_CACHE_TTL } from "./auth.constants";
