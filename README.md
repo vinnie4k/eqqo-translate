@@ -8,8 +8,6 @@ This project leverages modern serverless technologies and tools:
 
 ### Core Framework
 
-- **[Hono](https://hono.dev/)** - Ultra-fast web framework designed for edge computing. Provides a lightweight, fast alternative to Express.js with excellent TypeScript support and middleware ecosystem. Perfect for Cloudflare Workers' edge runtime.
-
 ### Database & ORM
 
 - **[Neon](https://neon.tech/)** - Serverless PostgreSQL database that automatically scales and suspends when not in use. Provides a fully managed PostgreSQL experience with branching capabilities.
