@@ -1,3 +1,9 @@
+import Header from "./Header";
+
 export default function Landing() {
-  return <div>Landing Page</div>;
+  return (
+    <div>
+      <Header />
+    </div>
+  );
 }

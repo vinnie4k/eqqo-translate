@@ -11,6 +11,7 @@
 @theme {
   --font-family-sans: "TTNormsPro", -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
+  --width-container: 1140px;
 }
 
 html {
@@ -21,4 +22,10 @@ body {
   @apply m-0;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@layer utilities {
+  .clickable {
+    @apply cursor-pointer transition-all duration-200 hover:opacity-80 active:opacity-70 active:scale-[0.98];
+  }
 }
