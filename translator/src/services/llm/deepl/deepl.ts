@@ -4,7 +4,7 @@ import * as deepl from "deepl-node";
  * Service for translating text using DeepL API.
  */
 class DeepLService {
-  private client: deepl.Translator | null = null;
+  private client: deepl.DeepLClient | null = null;
 
   /**
    * Initializes the DeepL service.
@@ -13,7 +13,7 @@ class DeepLService {
    */
   initialize(apiKey: string) {
     if (!this.client) {
-      this.client = new deepl.Translator(apiKey);
+      this.client = new deepl.DeepLClient(apiKey);
     }
   }
 
@@ -22,7 +22,7 @@ class DeepLService {
    *
    * @returns The DeepL client.
    */
-  private getClient(): deepl.Translator {
+  private getClient(): deepl.DeepLClient {
     if (!this.client) {
       throw new Error(
         "DeepL not initialized. Call initialize() with DEEPL_API_KEY first."

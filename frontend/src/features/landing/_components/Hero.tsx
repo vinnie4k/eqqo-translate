@@ -33,7 +33,7 @@ export default function Hero() {
           Translate your site instantly
         </h1>
         <p className="text-gray-900 w-2/3 text-xl text-center">
-          Reach a global audience with AI-powered translation in 30+ languages
+          Reach a global audience with AI-powered translation in 100+ languages
           in less than 5 minutes.
         </p>
       </div>
